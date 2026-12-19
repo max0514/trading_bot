@@ -1,0 +1,9 @@
+# Alpha factory (alpha_lab/) -- kept apart from requirements.txt because finlab
+# needs a newer pandas than the scrapers/dashboard pin.
+#   /opt/homebrew/bin/python3.11 -m venv .venv
+#   .venv/bin/pip install -r requirements-alpha.txt
+finlab>=2.2.16
+python-dotenv>=1.0.0
+pandas>=2.2
+numpy>=1.26
+scipy>=1.11

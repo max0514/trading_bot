@@ -1,0 +1,25 @@
+leg,is_sharpe,chosen_sign,oos_sharpe,oos_with_sign,is_years_pos,oos_years_pos,full_sharpe,verdict
+return_streak,-2.5,-1,-1.5,1.5,0/6,1/5,-2.02,FLIP HOLDS -- inverted in Taiwan
+vwap_reversal_r1,-1.31,-1,-0.8,0.8,0/6,1/5,-1.06,FLIP HOLDS -- inverted in Taiwan
+vwap_close_5d,-1.02,-1,-1.08,1.08,2/6,0/5,-1.05,FLIP HOLDS -- inverted in Taiwan
+big_holder_chg,-0.01,1,-0.78,-0.78,1/3,0/5,-0.56,early Sharpe too near zero to read a sign
+ebit_to_ev,0.04,1,0.29,0.29,2/5,2/5,0.18,early Sharpe too near zero to read a sign
+short_ratio,0.12,1,0.17,0.17,3/6,3/5,0.15,early Sharpe too near zero to read a sign
+inst_imbalance,0.15,1,-1.17,-1.17,4/6,0/5,-0.43,early Sharpe too near zero to read a sign
+low_volatility,0.19,1,-0.58,-0.58,4/6,1/5,-0.19,early Sharpe too near zero to read a sign
+gross_margin_z,0.22,1,0.48,0.48,3/5,3/5,0.36,early Sharpe too near zero to read a sign
+momentum_12_1,0.54,1,0.49,0.49,5/6,3/5,0.51,keep as written
+sales_yield,0.57,1,0.17,0.17,3/5,2/5,0.35,no stable sign in the early years -- leave it
+roa_z,0.75,1,0.77,0.77,5/5,4/5,0.76,keep as written
+cfo_to_assets_z,0.84,1,-0.06,-0.06,5/5,3/5,0.31,"as written, but the later years disagree"
+cfo_yield,0.85,1,-0.03,-0.03,4/5,3/5,0.37,"as written, but the later years disagree"
+foreign_holding_chg,0.88,1,0.67,0.67,6/6,4/5,0.78,keep as written
+opex_to_sales_z,1.09,1,0.09,0.09,3/5,3/5,0.54,no stable sign in the early years -- leave it
+accruals,1.12,1,0.12,0.12,5/5,2/5,0.58,keep as written
+days_to_cover,1.19,1,0.01,0.01,5/6,2/5,0.61,keep as written
+reversal_5d_vol,1.59,1,0.13,0.13,5/6,3/5,0.86,keep as written
+earnings_yield,1.65,1,0.45,0.45,5/5,3/5,0.98,keep as written
+reversal_3d,2.04,1,1.02,1.02,6/6,3/5,1.55,keep as written
+reversal_1d,2.62,1,0.38,0.38,6/6,2/5,1.5,keep as written
+revenue_surprise,3.27,1,2.44,2.44,6/6,5/5,2.85,keep as written
+intraday_range,3.95,1,1.47,1.47,6/6,4/5,2.61,keep as written
