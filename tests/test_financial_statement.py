@@ -290,6 +290,27 @@ def test_a_financial_company_is_picked_from_the_list_mops_answers_with():
     assert pd.isna(bank["營業收入淨額"])              # a bank reports 淨收益, not 營業收入
 
 
+def test_bank_attribution_lines_read_by_position():
+    """A bank prints a bare 母公司業主 twice: net income first, comprehensive
+    income second. Both used to be lost (audit 2026-12-21)."""
+    bank = fs.parse(raw_q1("2801")).iloc[0]
+    assert bank["歸屬母公司淨利_損"] == 5_221_136       # = 合併總損益: 彰銀 has no minority
+    assert bank["綜合損益歸屬母公司"] == 5_649_670      # = 本期綜合損益總額
+    assert bank["本期綜合損益總額"] == 5_649_670
+    assert bank["不動產廠房及設備"] == 22_046_268       # 不動產及設備－淨額
+
+
+def test_holding_company_attribution_lines():
+    """A financial holding company prints （淨利／淨損） where others print （淨利／損）."""
+    fubon = fs.parse(raw_q1("2881")).iloc[0]
+    assert fubon["歸屬母公司淨利_損"] == 33_551_455
+    assert fubon["歸屬非控制權益淨利_損"] == 10_646
+    assert fubon["歸屬母公司淨利_損"] + fubon["歸屬非控制權益淨利_損"] == fubon["合併總損益"]
+    assert fubon["綜合損益歸屬母公司"] + fubon["綜合損益歸屬非控制權益"] == fubon["本期綜合損益總額"]
+    assert fubon["不動產廠房及設備"] == 77_773_676
+    assert fubon["每股盈餘"] == 2.40
+
+
 def test_fetch_for_annual_deadline_adds_previous_season_pages():
     session = annual_session()
     raws = fs.fetch(session, ANNUAL_DEADLINE, universe=["2330"])

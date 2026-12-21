@@ -22,7 +22,8 @@ Responses were `200 text/html; charset=UTF-8` (23–56 KB) and are stored unmodi
 | `mops_t164sb03_2330_115_1_wrong_company.html` | Derived from the real 2330 Q1 balance sheet: the XBRL / e-book link ids (`CO_ID=2330`, `co_id=2330`) and the `本資料由台積電公司提供` heading changed to 2317 鴻海 — MOPS answering for another company. |
 | `mops_t164sb03_2330_115_1_unbalanced.html` | Derived from the real 2330 Q1 balance sheet: `資產總額` / `負債及權益總計` changed from 8,660,949,685 to 8,060,949,685. Parses cleanly but must trip the balance-sheet identity Invariant. |
 | `mops_t164sb03_2801_115_1_picker.html` | **Real recording** (2026-12-21). What MOPS answers to the first query for a financial company: a list to choose from (the company, then subsidiaries that file separately) whose 詳細資料 button submits a hidden form with `step=2`. |
-| `mops_t164sb0{3,4,5}_2801_115_1.html` | **Real recordings** (2026-12-21). 彰銀's Q1 2026 statements, the answer to that second request. A bank words its lines differently (`淨收益`, `繼續營業單位稅前淨利（淨損）`, `本期稅後淨利（淨損）`). |
+| `mops_t164sb0{3,4,5}_2801_115_1.html` | **Real recordings** (2026-12-21). 彰銀's Q1 2026 statements, the answer to that second request. A bank words its lines differently (`淨收益`, `繼續營業單位稅前淨利（淨損）`, `本期稅後淨利（淨損）`, `不動產及設備－淨額`) and prints a bare `母公司業主` twice: net income first, comprehensive income second. |
+| `mops_t164sb0{3,4,5}_2881_115_1.html` | **Real recordings** (2026-12-21) through the same company picker. 富邦金's Q1 2026 statements: a financial holding company prints `母公司業主（淨利／淨損）` where other companies print `（淨利／損）`. |
 
 ## What the real layout looks like
 

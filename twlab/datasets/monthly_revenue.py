@@ -30,7 +30,12 @@ from twlab.spec import Cadence, DatasetSpec
 
 # The legacy MOPS host: the redesigned mops.twse.com.tw no longer serves the
 # nas/t21 summaries (404) and WAF-blocks scripted clients; mopsov does neither.
-MOPS_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc_year}_{month}_0.html"
+MOPS_URL = "https://mopsov.twse.com.tw/nas/t21/{market}/t21sc03_{roc_year}_{month}_{page}.html"
+# Each market's summary is split over two pages with disjoint filers: _0 lists
+# domestic companies, _1 foreign-registered ones (the -KY filers, e.g. 5871
+# 中租-KY). Both pages exist for every month since 2013, so both are fetched and
+# a missing _1 page is a failure, not an empty market segment.
+PAGES = {0: "domestic", 1: "foreign"}
 
 # The 8 value Fields of the Dataset, named exactly as the Catalog does.
 FIELDS = [
@@ -47,16 +52,18 @@ _CODE_RE = re.compile(r"^\d{4,6}$")
 
 
 def fetch(session: PoliteSession, day: dt.date) -> list[dict[str, Any]]:
-    """Fetch both markets' summaries for the month before `day`."""
+    """Fetch both markets' summaries (domestic and foreign pages) for the month before `day`."""
     year, month = previous_month(day)
     raws = []
     for market in MARKETS:
-        url = MOPS_URL.format(market=market, roc_year=year - 1911, month=month)
-        raws.append({
-            "source": market,
-            "period": f"{year:04d}-{month:02d}",
-            "payload": session.get_text(url),
-        })
+        for page, segment in PAGES.items():
+            url = MOPS_URL.format(market=market, roc_year=year - 1911, month=month, page=page)
+            raws.append({
+                "source": market,
+                "page": segment,
+                "period": f"{year:04d}-{month:02d}",
+                "payload": session.get_text(url),
+            })
     return raws
 
 
@@ -71,7 +78,9 @@ def _flatten(columns: pd.Index) -> list[str]:
 
 def _to_number(series: pd.Series, field: str) -> pd.Series:
     text = series.astype(str).str.replace(",", "", regex=False).str.strip()
-    text = text.replace({"": None, "nan": None, "-": None, "--": None})
+    # 不適用: MOPS prints it for every comparison in January 2013, the first IFRS
+    # month, whose previous periods were reported under the old GAAP.
+    text = text.replace({"": None, "nan": None, "-": None, "--": None, "不適用": None})
     try:
         return pd.to_numeric(text)
     except (ValueError, TypeError) as exc:
@@ -137,6 +146,10 @@ def parse(raw: dict[str, Any]) -> pd.DataFrame:
     df = pd.concat(parts, ignore_index=True)
     codes = df[ID_COLUMN].astype(str).str.strip()
     df = df[codes.str.match(_CODE_RE)].copy()          # drops 合計 / header echoes
+    if df.empty:
+        # Every page has filers (the foreign page has had 16+ per market since
+        # 2013); an empty one is a truncated page, not a quiet month.
+        raise ParseError(f"{source} {raw.get('page', 'domestic')} page lists no filers")
     df["stock_id"] = df[ID_COLUMN].astype(str).str.strip()
     df["date"] = pd.Timestamp(dt.date(year, month, 1))
     df["market"] = MARKETS[source]
@@ -148,7 +161,7 @@ def parse(raw: dict[str, Any]) -> pd.DataFrame:
 SPECS = [
     DatasetSpec(
         name="monthly_revenue",
-        official_source="MOPS (mopsov) t21sc03 monthly revenue summaries (sii + otc)",
+        official_source="MOPS (mopsov) t21sc03 monthly revenue summaries (sii + otc, domestic _0 + foreign _1 pages)",
         # Filings are due by the 10th; collect that evening, after the last filers.
         cadence=Cadence(kind="monthly", at="22:00"),
         frequency="monthly",
@@ -158,7 +171,8 @@ SPECS = [
         invariants=(
             qa.required_columns(["stock_id", "date", "market", *FIELDS]),
             qa.unique_key(["stock_id", "date"]),
-            # ~1,000 上市 + ~860 上櫃 filers a month; far fewer means a truncated page.
+            # ~1,090 上市 + ~900 上櫃 filers a month (2026, both pages); about 1,500 in
+            # 2013. Far fewer means a truncated page.
             qa.min_rows(1000),
             # Either market's page vanishing must not publish a half universe.
             qa.Invariant("both_markets", lambda b: None if set(MARKETS.values()) <= set(b["market"])

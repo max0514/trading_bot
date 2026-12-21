@@ -28,7 +28,10 @@ NOW = dt.datetime(2026, 8, 10, 22, 0)
 TSMC_JULY = {"當月營收": 467_580_548, "上月營收": 442_679_969, "去年當月營收": 323_165_707,
              "上月比較增減(%)": 5.62, "去年同月增減(%)": 44.68,
              "當月累計營收": 2_872_064_238, "去年累計營收": 2_096_211_240, "前期比較增減(%)": 37.01}
-SII_FILERS, OTC_FILERS = 992, 860          # companies in the July 2026 recordings
+SII_FILERS, OTC_FILERS = 992, 860          # domestic companies in the July 2026 recordings
+SII_FOREIGN, OTC_FOREIGN = 93, 30          # foreign-registered (-KY) companies, the _1 pages
+# 5871 中租-KY, July 2026 (千元), from the real 上市 _1 recording.
+CHAILEASE_JULY = {"當月營收": 8_463_270, "去年同月增減(%)": 6.82, "當月累計營收": 56_757_870}
 TSMC_MAY_REVENUE = 416_975_163
 
 
@@ -38,8 +41,9 @@ def raw(market, name, period="2026-07"):
 
 def session_for(month: int) -> FakeSession:
     return FakeSession({
-        f"/sii/t21sc03_115_{month}_0.html": load_text_fixture(f"mops_sii_t21sc03_115_{month}_0.html", DS),
-        f"/otc/t21sc03_115_{month}_0.html": load_text_fixture(f"mops_otc_t21sc03_115_{month}_0.html", DS),
+        f"/{market}/t21sc03_115_{month}_{page}.html":
+            load_text_fixture(f"mops_{market}_t21sc03_115_{month}_{page}.html", DS)
+        for market in ("sii", "otc") for page in (0, 1)
     })
 
 
@@ -68,6 +72,36 @@ def test_otc_parse_maps_market():
     assert row["上月比較增減(%)"] == -9.19
 
 
+def test_foreign_page_parses_ky_filers():
+    sii = monthly_revenue.parse(raw("sii", "mops_sii_t21sc03_115_7_1.html"))
+    otc = monthly_revenue.parse(raw("otc", "mops_otc_t21sc03_115_7_1.html"))
+    assert (len(sii), len(otc)) == (SII_FOREIGN, OTC_FOREIGN)
+    assert (sii["market"] == "TWSE").all() and (otc["market"] == "TPEx").all()
+    chailease = sii[sii["stock_id"] == "5871"].iloc[0]
+    for field, value in CHAILEASE_JULY.items():
+        assert chailease[field] == value, field
+    # The two pages list disjoint companies, so fetching both never double-counts.
+    domestic = monthly_revenue.parse(raw("sii", "mops_sii_t21sc03_115_7_0.html"))
+    assert not set(sii["stock_id"]) & set(domestic["stock_id"])
+
+
+def test_page_without_filers_fails_loudly():
+    import re
+    page = load_text_fixture("mops_sii_t21sc03_115_7_1.html", DS)
+    empty = re.sub(r"<tr[^>]*>(?:(?!</tr>).)*?<td[^>]*>\s*\d{4,6}\s*</td>.*?</tr>", "", page, flags=re.S)
+    with pytest.raises(ParseError, match="no filers"):
+        monthly_revenue.parse({"source": "sii", "page": "foreign", "period": "2026-07", "payload": empty})
+
+
+def test_not_applicable_is_missing_not_a_parse_error():
+    # January 2013, the first IFRS month: MOPS prints 不適用 for every comparison.
+    page = load_text_fixture("mops_sii_t21sc03_115_7_1.html", DS).replace(" 7,975,156<", " 不適用<")
+    rows = monthly_revenue.parse({"source": "sii", "page": "foreign", "period": "2026-07", "payload": page})
+    chailease = rows[rows["stock_id"] == "5871"].iloc[0]
+    assert pd.isna(chailease["上月營收"])
+    assert chailease["當月營收"] == CHAILEASE_JULY["當月營收"]
+
+
 def test_renamed_column_fails_loudly():
     with pytest.raises(ParseError, match="當月營收"):
         monthly_revenue.parse(raw("sii", "mops_sii_t21sc03_115_7_0_malformed.html"))
@@ -88,10 +122,12 @@ def test_unknown_source_rejected():
 def test_fetch_asks_mops_for_the_month_before_the_deadline():
     session = session_for(7)
     raws = monthly_revenue.fetch(session, JULY_DEADLINE)
-    assert [r["source"] for r in raws] == ["sii", "otc"]
+    assert [(r["source"], r["page"]) for r in raws] == [
+        ("sii", "domestic"), ("sii", "foreign"), ("otc", "domestic"), ("otc", "foreign")]
     assert all(r["period"] == "2026-07" for r in raws)
-    assert any("/sii/t21sc03_115_7_0.html" in c for c in session.calls)
-    assert any("/otc/t21sc03_115_7_0.html" in c for c in session.calls)
+    for market in ("sii", "otc"):
+        for page in (0, 1):
+            assert any(f"/{market}/t21sc03_115_7_{page}.html" in c for c in session.calls)
 
 
 def test_full_run_materializes_deadline_indexed_frames(mongo, store_env):
@@ -99,11 +135,12 @@ def test_full_run_materializes_deadline_indexed_frames(mongo, store_env):
                           store=ParquetStore(store_env), now=NOW)
 
     assert result.status == "ok"
-    assert result.rows == SII_FILERS + OTC_FILERS
+    assert result.rows == SII_FILERS + OTC_FILERS + SII_FOREIGN + OTC_FOREIGN
     rev = data.get("monthly_revenue:當月營收")
     assert list(rev.index) == [pd.Timestamp("2026-08-10")]   # Statutory Deadline, not July 1
     assert rev.loc["2026-08-10", "2330"] == TSMC_JULY["當月營收"]
     assert rev.loc["2026-08-10", "5483"] == 6_997_671
+    assert rev.loc["2026-08-10", "5871"] == CHAILEASE_JULY["當月營收"]   # -KY, from the _1 page
     assert rev._freq == "monthly"
 
 
@@ -129,8 +166,10 @@ def test_truncated_page_is_quarantined_and_last_good_frames_survive(mongo, store
     assert good.status == "ok"
 
     truncated = FakeSession({
-        "/sii/": load_text_fixture("mops_sii_t21sc03_115_7_0_tiny.html", DS),
-        "/otc/": load_text_fixture("mops_otc_t21sc03_115_7_0.html", DS),
+        "/sii/t21sc03_115_7_0.html": load_text_fixture("mops_sii_t21sc03_115_7_0_tiny.html", DS),
+        "/sii/t21sc03_115_7_1.html": load_text_fixture("mops_sii_t21sc03_115_7_1.html", DS),
+        "/otc/t21sc03_115_7_0.html": load_text_fixture("mops_otc_t21sc03_115_7_0.html", DS),
+        "/otc/t21sc03_115_7_1.html": load_text_fixture("mops_otc_t21sc03_115_7_1.html", DS),
     })
     bad = pipeline.run(DS, JULY_DEADLINE, session=truncated, mongo=mongo, store=api_store, now=NOW)
 

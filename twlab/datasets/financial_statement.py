@@ -176,7 +176,7 @@ _BALANCE_SHEET: dict[str, tuple[str, ...] | Sum] = {
     "合約資產_非流動": ("合約資產－非流動",),
     "採權益法之長期股權投資": ("採用權益法之投資", "採用權益法之投資淨額"),
     "預付投資款": ("預付投資款",),
-    "不動產廠房及設備": ("不動產、廠房及設備",),
+    "不動產廠房及設備": ("不動產、廠房及設備", "不動產及設備－淨額"),   # banks and holding companies: 不動產及設備
     "商譽及無形資產合計": Sum(("無形資產", "商譽")),
     "遞延所得稅資產": ("遞延所得稅資產",),
     "遞延資產合計": ("遞延資產合計", "遞延資產"),                      # pre-IFRS; None under IFRS
@@ -260,12 +260,19 @@ _INCOME: dict[str, tuple[str, ...] | Sum] = {
     "合併前非屬共同控制股權損益": ("合併前非屬共同控制股權損益",),
     "合併總損益": ("本期淨利（淨損）", "本期稅後淨利（淨損）"),
     "本期綜合損益總額": ("本期綜合損益總額", "本期綜合損益總額（稅後）"),
-    "歸屬母公司淨利_損": ("母公司業主（淨利／損）", "淨利（淨損）歸屬於母公司業主"),
-    "歸屬非控制權益淨利_損": ("非控制權益（淨利／損）", "淨利（淨損）歸屬於非控制權益"),
-    "歸屬共同控制下前手權益淨利_損": ("共同控制下前手權益（淨利／損）", "淨利（淨損）歸屬於共同控制下前手權益"),
-    "綜合損益歸屬母公司": ("母公司業主（綜合損益）", "綜合損益總額歸屬於母公司業主"),
-    "綜合損益歸屬非控制權益": ("非控制權益（綜合損益）", "綜合損益總額歸屬於非控制權益"),
-    "綜合損益歸屬共同控制下前手權益": ("共同控制下前手權益（綜合損益）", "綜合損益總額歸屬於共同控制下前手權益"),
+    # Financial holding companies print （淨利／淨損）. Banks print a bare 母公司業主 /
+    # 非控制權益 twice: first under 本期淨利歸屬於, then under 綜合損益總額歸屬於; the
+    # second occurrence is read as `label#2` (see _statement_from_table).
+    "歸屬母公司淨利_損": ("母公司業主（淨利／損）", "淨利（淨損）歸屬於母公司業主",
+                   "母公司業主（淨利／淨損）", "母公司業主"),
+    "歸屬非控制權益淨利_損": ("非控制權益（淨利／損）", "淨利（淨損）歸屬於非控制權益",
+                     "非控制權益（淨利／淨損）", "非控制權益"),
+    "歸屬共同控制下前手權益淨利_損": ("共同控制下前手權益（淨利／損）", "淨利（淨損）歸屬於共同控制下前手權益",
+                          "共同控制下前手權益（淨利／淨損）", "共同控制下前手權益"),
+    "綜合損益歸屬母公司": ("母公司業主（綜合損益）", "綜合損益總額歸屬於母公司業主", "母公司業主#2"),
+    "綜合損益歸屬非控制權益": ("非控制權益（綜合損益）", "綜合損益總額歸屬於非控制權益", "非控制權益#2"),
+    "綜合損益歸屬共同控制下前手權益": ("共同控制下前手權益（綜合損益）", "綜合損益總額歸屬於共同控制下前手權益",
+                           "共同控制下前手權益#2"),
     "每股盈餘": ("基本每股盈餘", "基本每股盈餘合計"),
 }
 
@@ -522,7 +529,9 @@ def _find_statement_table(doc: Any) -> tuple[Any, int] | None:
 def _statement_from_table(table: Any, header_index: int, where: str) -> _Statement:
     """Read the period header (colspans expanded), the 金額/% sub-header, then the
     account rows; a label that appears twice (a section heading followed by its
-    indented value row) is merged position-wise, first non-empty value wins."""
+    indented value row) is merged position-wise, first non-empty value wins.
+    Each repeat is also kept on its own as `label#2`, `label#3`…: a bank prints a
+    bare 母公司業主 once for net income and again for comprehensive income."""
     rows = _table_rows(table)
     header = rows[header_index].xpath("./th")
     expanded: list[str] = []
@@ -547,6 +556,7 @@ def _statement_from_table(table: Any, header_index: int, where: str) -> _Stateme
     if not periods:
         raise ParseError(f"{where}: statement table has no period columns — source format changed?")
     parsed: dict[str, list[float | None]] = {}
+    occurrences: dict[str, int] = {}
     for row in rows[body_start:]:
         cells = row.xpath("./td")
         if not cells:
@@ -559,6 +569,8 @@ def _statement_from_table(table: Any, header_index: int, where: str) -> _Stateme
             for p in positions
         ]
         if account in parsed:
+            occurrences[account] = occurrences.get(account, 1) + 1
+            parsed[f"{account}#{occurrences[account]}"] = values
             parsed[account] = [
                 old if old is not None else new for old, new in zip(parsed[account], values)
             ]
