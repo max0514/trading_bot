@@ -4,11 +4,9 @@ Unified scraper runner - runs all scrapers sequentially.
 For parallel execution, use scraper_manager.py or the dashboard.
 """
 import logging
-from scraper_in_pys.stock_price import StockPriceScraper
-from scraper_in_pys.monthly_revenue import MonthlyRevenueScraper
-from scraper_in_pys.quarter_report import QuarterlyReportScraper
 from scraper_in_pys.news_scraper import NewsScraper
 from scraper_in_pys.ptt_scraper import PTTScraper
+from twlab import orchestrator
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,35 +18,22 @@ logger = logging.getLogger(__name__)
 def main():
     logger.info("=== Starting full data collection ===")
 
-    # 1. Stock prices
-    logger.info("--- Stock Prices ---")
+    # 1. Market data: every twlab Dataset that is due, from its official source
+    logger.info("--- Market data (twlab) ---")
     try:
-        StockPriceScraper().update_data()
+        for result in orchestrator.run_due():
+            logger.info(f"{result.dataset} {result.day}: {result.status}")
     except Exception as e:
-        logger.error(f"Stock price scraper failed: {e}")
+        logger.error(f"twlab run failed: {e}")
 
-    # 2. Monthly revenue
-    logger.info("--- Monthly Revenue ---")
-    try:
-        MonthlyRevenueScraper().update_monthly_revenue()
-    except Exception as e:
-        logger.error(f"Monthly revenue scraper failed: {e}")
-
-    # 3. Quarterly reports
-    logger.info("--- Quarterly Reports ---")
-    try:
-        QuarterlyReportScraper().update_financial_statements()
-    except Exception as e:
-        logger.error(f"Quarterly report scraper failed: {e}")
-
-    # 4. News
+    # 2. News
     logger.info("--- News ---")
     try:
         NewsScraper().update_news(stock_ids=[2330, 2317, 2454, 2308, 3008])
     except Exception as e:
         logger.error(f"News scraper failed: {e}")
 
-    # 5. PTT
+    # 3. PTT
     logger.info("--- PTT ---")
     try:
         PTTScraper().update_ptt(pages=5)

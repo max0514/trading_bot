@@ -1,7 +1,7 @@
 # trading_bot
 
 A Taiwan-stock-market trading research platform: scrapers that pull market data
-into MongoDB, a vectorized backtest engine, and a Dash web app for monitoring
+from the official sites into MongoDB, a vectorized backtest engine, and a Dash web app for monitoring
 and exploration.
 
 The project runs on local MongoDB by default — no
@@ -14,43 +14,69 @@ environment variable away.
 
 | Layer | Purpose | Key files |
 |---|---|---|
-| **Scrapers** | Pull prices / monthly revenue / quarterly financials / news / PTT into MongoDB | `scraper_in_pys/` |
+| **twlab** | Market data from the official sites, FinLab-style API — `data.get("price:收盤價")` | `twlab/`, `CONTEXT.md`, `docs/adr/` |
+| **Text scrapers** | Pull news and PTT posts into MongoDB | `scraper_in_pys/` |
 | **Backtest engine** | Vectorized portfolio simulator (entries, exits, fees, metrics) | `backtest/` |
 | **Strategies** | Concrete strategies on top of the engine | `stock_strategies/` |
 | **Dashboard** | Dash web app for monitoring scrapers & exploring data | `dashboard/`, `run_dashboard.py` |
-| **Populate helper** | One-shot script to seed MongoDB from FinMind | `populate_local_db.py` |
+
+### twlab (Phase 1 complete)
+
+FinLab-compatible data API backed by official-source scrapers (TWSE, TPEx, MOPS,
+TDCC, ISIN), MongoDB as system of record, QA Invariants, a Witness that compares
+published data with a second official report, and materialized Parquet Wide
+Frames. No third-party data package is involved. Datasets cover price, adjusted
+prices, market value, monthly revenue, quarterly statements (158 Fields), 53
+財務指標, valuation ratios, 三大法人, 融資融券, 借券賣出, 外資持股, 集保股權分散,
+corporate actions, security categories, and the total-return benchmark:
+
+```python
+from twlab import data
+close = data.get("price:收盤價")                    # daily Wide Frame
+rev_yoy = data.get("monthly_revenue:去年同月增減(%)")  # indexed by Statutory Deadline
+position = (rev_yoy > 20) & (close > close.average(60))   # auto-aligns monthly → daily
+data.search("營收")                                  # discover Data Keys
+```
+
+Run the nightly Orchestrator (due-ness from each Dataset's Cadence, catch-up,
+Quarantine on Invariant failure), one Dataset, or a backfill:
+
+```bash
+python -m twlab.orchestrator run          # everything due; `status` shows outcomes
+python -m twlab.pipeline price --date 2026-08-07
+python -m twlab.orchestrator backfill monthly_revenue --from 2023-01-01
+```
+
+Deploy with `docker compose up -d` (see `docs/deploy.md`); research machines set
+`TWLAB_SERVER_URL` and read through an offline-capable local cache. A FinLab
+strategy runs with only its imports changed — see `examples/finlab_peg_strategy.py`
+— and the legacy `backtest/data.py` loaders are a shim over twlab.
+
+Tests (`pip install -r requirements-dev.txt`, then `pytest`) run fully offline
+against recorded fixtures. Vocabulary in `CONTEXT.md`; decisions in `docs/adr/`;
+where coverage or a type differs from the Catalog on purpose,
+`docs/catalog-deviations.md`.
 
 ---
 
 ## System architecture
 
 ```
-┌────────────────────────────────────────────────────────────────────────────┐
-│                            EXTERNAL DATA SOURCES                           │
-│                                                                            │
-│   FinMind API (FINMIND_API_KEY)         Web sources (news, PTT)            │
-│   ├─ taiwan_stock_daily                 ├─ udn / cnyes / liberty           │
-│   ├─ taiwan_stock_month_revenue         └─ ptt.cc/Stock                    │
-│   ├─ taiwan_stock_financial_statement                                      │
-│   ├─ taiwan_stock_balance_sheet                                            │
-│   └─ taiwan_stock_cash_flows_statement                                     │
-└────────────────────────────────────────────────────────────────────────────┘
-                                  │
-                                  │  scraper_in_pys/*.py
-                                  │  (lazy-init, soft-fail on DB outage)
-                                  ▼
+ OFFICIAL SOURCES                                   WEB SOURCES
+ TWSE · TPEx · MOPS · TDCC · ISIN                   udn / cnyes / liberty · PTT Stock
+        │                                                  │
+        │ twlab/ (Registry → fetch → parse → Invariants)   │ scraper_in_pys/*.py
+        ▼                                                  ▼
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                MongoDB    MONGODB_URI (default: mongodb://127.0.0.1:27017) │
-│                                                                            │
-│   trading_bot.stock_price            trading_bot.financial_statement       │
-│   trading_bot.month_revenue          trading_bot.balance_sheet             │
-│   trading_bot.news                   trading_bot.cash_flow                 │
-│   trading_bot.ptt_posts                                                    │
+│   one collection per twlab Dataset + run log       news · ptt_posts        │
 └────────────────────────────────────────────────────────────────────────────┘
-                  │                                       │
-                  │ backtest/data.py                      │ dashboard/app.py
-                  │ (pivots long → wide DataFrames)       │
-                  ▼                                       ▼
+        │ materialize                                      │
+        ▼                                                  │
+ Parquet Wide Frames ──► data.get("price:收盤價")          │
+        │                        │                         │
+        │ backtest/data.py       │ dashboard/market_data.py│
+        ▼                        ▼                         ▼
 ┌────────────────────────────────┐       ┌────────────────────────────────┐
 │  STRATEGIES                    │       │  DASH WEB APP                  │
 │  (stock_strategies/*.py)       │       │  (http://localhost:8050)       │
@@ -105,14 +131,10 @@ Create `.env` in the repo root:
 # MongoDB — defaults to local if omitted entirely
 MONGODB_URI=mongodb://127.0.0.1:27017
 MONGODB_DB=trading_bot
-
-# FinMind (free key at https://finmindtrade.com/)
-FINMIND_API_KEY=eyJhbGc...your_token...
 ```
 
-Both keys are optional:
+Every key is optional (`.env.example` lists them all):
 - No `MONGODB_URI` → falls back to `mongodb://127.0.0.1:27017`.
-- No `FINMIND_API_KEY` → FinMind anonymous tier (lower rate limit).
 - DB unreachable at runtime → soft-fail, dashboard stays up with a warning
   banner; scraper actions become no-ops.
 
@@ -122,28 +144,13 @@ Both keys are optional:
 
 ### Populate the database
 
-The included helper seeds a tech-stock subset for testing. Edit
-`populate_local_db.py` to change the universe and date range, or use the
-scraper classes directly from your own code:
+Market data comes from the official sites through twlab; no account or API key
+is needed:
 
 ```bash
-python populate_local_db.py        # all three: prices, monthly revenue, financials
-python populate_local_db.py price  # just prices
-python populate_local_db.py rev    # just monthly revenue
-python populate_local_db.py fin    # just income / balance / cash flow
-```
-
-For the full TWSE universe (~700 tickers), call the scrapers without a
-`stock_id_list`:
-
-```python
-from scraper_in_pys.stock_price import StockPriceScraper
-from scraper_in_pys.monthly_revenue import MonthlyRevenueScraper
-from scraper_in_pys.quarter_report import QuarterlyReportScraper
-
-StockPriceScraper().update_data()
-MonthlyRevenueScraper().update_monthly_revenue()
-QuarterlyReportScraper().update_financial_statements()
+python -m twlab.orchestrator run                                  # latest due day of every Dataset
+python -m twlab.orchestrator backfill price --from 2024-01-01     # history, one Dataset at a time
+python scraper_in_pys/crawl_everything.py                         # the same run, plus news and PTT
 ```
 
 ### Run a backtest
@@ -230,18 +237,16 @@ Returns a `Report` with:
 
 ## Known limitations
 
-- **R&D ratio is proxied.** FinMind's free `taiwan_stock_financial_statement`
-  returns only ~17 aggregate types (`Revenue`, `OperatingExpenses`,
-  `GrossProfit`, …) — R&D is not broken out. `rd_strong_short_term.py` uses
-  `OperatingExpenses / Revenue` as a stand-in. To get true R&D you'd either
-  upgrade to a paid data tier or rebuild a MOPS scraper against TWSE's new
-  endpoints under `mopsov.twse.com.tw/`.
+- **R&D ratio is proxied in one strategy.** `rd_strong_short_term.py` uses
+  `OperatingExpenses / Revenue` as a stand-in. The real figure is available as
+  `data.get("fundamental_features:研究發展費用率")`; the strategy has not been
+  switched over.
+- **集保股權分散 has no past.** TDCC publishes only the newest week, so that
+  history starts with the first Saturday the Orchestrator runs.
 - **No live trading.** This is a research and backtest stack — strategies
   produce historical metrics, not orders.
-- **Universe is whatever's in `stock_price`.** The strategy reads
-  `backtest.data.list_stocks()` which is just the set of `stock_id` values in
-  the price collection. Populate more stocks → backtests see more stocks
-  automatically.
+- **History is whatever was backfilled.** Every Dataset covers the whole
+  market, but a fresh install holds only the latest day until `backfill` runs.
 
 ---
 
@@ -250,13 +255,15 @@ Returns a `Report` with:
 ```
 trading_bot/
 ├── backtest/                            # vectorized backtest engine
-│   ├── data.py                          #   long→wide loaders from MongoDB
+│   ├── data.py                          #   legacy loaders, a shim over twlab
 │   └── engine.py                        #   run_backtest() + Report
-├── scraper_in_pys/                      # data ingestion
+├── twlab/                               # market data from the official sites
+│   ├── datasets/                        #   one module per Dataset: fetch, parse, Invariants
+│   ├── orchestrator.py                  #   nightly run, backfill, witness, status
+│   ├── witness.py                       #   comparison with a second official report
+│   └── data.py                          #   data.get("dataset:欄位")
+├── scraper_in_pys/                      # news and PTT
 │   ├── mongo.py                         #   MongoDB wrapper (local-default, soft-fail)
-│   ├── stock_price.py                   #   FinMind daily OHLCV
-│   ├── monthly_revenue.py               #   FinMind monthly revenue
-│   ├── quarter_report.py                #   FinMind quarterly statements
 │   ├── news_scraper.py                  #   udn / cnyes / liberty
 │   ├── ptt_scraper.py                   #   PTT Stock board
 │   └── scraper_manager.py               #   thread orchestrator for the dashboard
@@ -264,8 +271,8 @@ trading_bot/
 │   └── rd_strong_short_term.py
 ├── dashboard/                           # Dash web app
 │   ├── app.py
+│   ├── market_data.py                   #   Data Explorer tables, read from twlab
 │   └── assets/                          #   CSS
-├── populate_local_db.py                 # seed script (FinMind → MongoDB)
 ├── run_dashboard.py                     # dashboard entry point
 └── requirements.txt
 ```
