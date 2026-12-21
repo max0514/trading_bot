@@ -53,6 +53,12 @@ def is_no_data(stat: Any) -> bool:
     return any(phrase in text for phrase in NO_DATA_PHRASES)
 
 
+def is_unpublished(stat: Any) -> bool:
+    """Does this `stat` say the day asked for is newer than the source's latest
+    report? On a trading day that means "not yet", never "nothing happened"."""
+    return "查詢日期大於" in str(stat)
+
+
 def _is_missing(text: str) -> bool:
     return text in MISSING or text.upper() == "N/A"
 
@@ -228,6 +234,71 @@ def find_table(payload: dict, spec: SourceTable) -> dict:
         f"format changed? fields: {payload.get('fields')!r}, tables: "
         f"{[str(t.get('title'))[:30] for t in payload.get('tables') or []]}"
     )
+
+
+@dataclass(frozen=True)
+class PinnedTable:
+    """A source table whose header REPEATS names, so only position tells its
+    columns apart (信用交易 prints 買進/賣出/今日餘額 once for 融資 and again for
+    融券).
+
+    Locating such a column by name is impossible, so the whole header is
+    pinned instead: a table matches only when its header is exactly this one,
+    and any renamed, added, dropped or reordered column raises ParseError.
+    """
+    market: str
+    header: tuple[str, ...]                       # the complete header, in order
+    positions: dict[str, int]                     # Field name -> column position
+    id_position: int = 0
+    parse_value: Callable[[Any], Any] = parse_int
+    parsers: dict[str, Callable[[Any], Any]] | None = None   # per-Field overrides
+    normalize: Callable[[Any], str] = squeeze
+    what: str = "source table"
+
+
+def find_pinned(payload: dict, *layouts: PinnedTable) -> tuple[dict, PinnedTable]:
+    """The table whose header is exactly one of `layouts`, and which one it is.
+
+    Several layouts are how an archive that changed format part-way through
+    is read: each page is matched to the layout it was printed in.
+    """
+    seen = []
+    for table in (payload, *(payload.get("tables") or [])):
+        if not isinstance(table, dict) or not table.get("fields"):
+            continue
+        header = tuple(layouts[0].normalize(f) for f in table["fields"])
+        for layout in layouts:
+            if header == layout.header:
+                return table, layout
+        seen.append(list(header))
+    raise ParseError(
+        f"{layouts[0].market}: no {layouts[0].what} with a known header — source "
+        f"format changed? headers: {seen}"
+    )
+
+
+def rows_from_pinned(table: dict, layout: PinnedTable, date: pd.Timestamp,
+                     fields: Iterable[str]) -> pd.DataFrame:
+    """One long-form row per source row, Fields read by pinned position.
+    A Field the layout does not print is a missing value, not an error."""
+    fields = list(fields)
+    parsers = layout.parsers or {}
+    records = []
+    for row in table.get("data") or []:
+        if len(row) != len(layout.header):
+            raise ParseError(
+                f"{layout.market}: row has {len(row)} cells under a "
+                f"{len(layout.header)}-column header: {row[:2]} — source format changed?"
+            )
+        record: dict[str, Any] = {
+            "stock_id": str(row[layout.id_position]).strip(),
+            "date": date,
+            "market": layout.market,
+        }
+        for field, position in layout.positions.items():
+            record[field] = parsers.get(field, layout.parse_value)(row[position])
+        records.append(record)
+    return pd.DataFrame(records, columns=batch_columns(fields))
 
 
 def rows_from_table(table: dict, spec: SourceTable, date: pd.Timestamp) -> pd.DataFrame:

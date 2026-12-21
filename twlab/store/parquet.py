@@ -21,6 +21,15 @@ TABLE_FILE = "table.parquet"
 MANIFEST_FILE = "manifest.json"
 
 
+def frame_file(field: str) -> str:
+    """File name of a Field's Wide Frame, shared by the server and its clients.
+
+    A nested Field (`etl:inventory:大於一千張佔比` is Field `inventory:大於…` of
+    `etl`) carries a colon, which Windows and SMB mounts refuse in a name.
+    """
+    return f"{field.replace(':', '#')}.parquet"
+
+
 def atomic_write(path: Path, write: Callable[[Path], object]) -> None:
     """Write to a temp file next to `path`, then rename into place."""
     tmp = path.with_name(path.name + ".tmp")
@@ -40,7 +49,7 @@ class ParquetStore:
         return self._root / dataset
 
     def frame_path(self, dataset: str, field: str) -> Path:
-        return self._dataset_dir(dataset) / f"{field}.parquet"
+        return self._dataset_dir(dataset) / frame_file(field)
 
     def table_path(self, dataset: str) -> Path:
         return self._dataset_dir(dataset) / TABLE_FILE

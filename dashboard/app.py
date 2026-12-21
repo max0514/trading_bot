@@ -15,6 +15,7 @@ from datetime import datetime
 
 from scraper_in_pys.mongo import Mongo, is_available as mongo_is_available
 from scraper_in_pys.scraper_manager import ScraperManager
+from dashboard import market_data
 from dashboard.twlab_panel import (
     LEGACY_TO_TWLAB, PipelineTriggers, legacy_row_status,
     register_callbacks as register_twlab, twlab_card,
@@ -392,8 +393,7 @@ def load_stock_data(n_clicks, stock_id, data_type):
         return go.Figure(), html.P('Please enter a stock ID.')
 
     try:
-        repo = Mongo(db='trading_bot', collection=data_type)
-        df = repo.get_data_by_stock_id(str(stock_id))
+        df = market_data.load(str(stock_id), data_type)
 
         if df.empty:
             fig = go.Figure()

@@ -18,6 +18,7 @@ from twlab.deadlines import MONTHLY_DEADLINE_DAY, QUARTERLY_DEADLINES
 
 Frequency = Literal["daily", "monthly", "quarterly", "static"]
 Shape = Literal["wide", "table"]
+SATURDAY = 5                                # dt.date.weekday()
 
 
 @dataclass(frozen=True)
@@ -25,22 +26,32 @@ class Cadence:
     """When a Dataset is due, mirroring its Official Source's publication window.
 
     daily      → every calendar day at `at` (non-trading days yield no_data)
+    weekly     → every Saturday at `at`, for the week it closes
     monthly    → the monthly Statutory Deadline (10th) at `at`, for the prior month
     quarterly  → each quarterly Statutory Deadline at `at`, for the quarter it closes
+
+    `lag_days` is for a report its source finishes late at night or the next
+    morning: the batch for day D then falls due on D + lag. Some of these
+    endpoints answer an unpublished day exactly like a holiday (OK, no rows),
+    so asking too early would record the day as done and never ask again.
     """
-    kind: Literal["daily", "monthly", "quarterly"]
+    kind: Literal["daily", "weekly", "monthly", "quarterly"]
     at: str                      # wall-clock "HH:MM" (server time, Asia/Taipei) the source has published by
+    lag_days: int = 0
 
     def is_due_day(self, day: dt.date) -> bool:
         if self.kind == "daily":
             return True
+        if self.kind == "weekly":
+            return day.weekday() == SATURDAY
         if self.kind == "monthly":
             return day.day == MONTHLY_DEADLINE_DAY
         return (day.month, day.day) in QUARTERLY_DEADLINES.values()
 
     def due_at(self, day: dt.date) -> dt.datetime:
         hour, minute = (int(p) for p in self.at.split(":"))
-        return dt.datetime.combine(day, dt.time(hour, minute))
+        return dt.datetime.combine(day + dt.timedelta(days=self.lag_days),
+                                   dt.time(hour, minute))
 
 
 # ── The specification ─────────────────────────────────────────────────────

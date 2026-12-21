@@ -31,10 +31,10 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MAX_CATCHUP = 14          # due days per Dataset per run; older gaps are `backfill`
 # How far back a fresh install looks for the latest due day of each Cadence.
-_FRESH_LOOKBACK_DAYS = {"daily": 7, "monthly": 45, "quarterly": 400}
+_FRESH_LOOKBACK_DAYS = {"daily": 7, "weekly": 14, "monthly": 45, "quarterly": 400}
 # How far back an installed Dataset re-checks for unpublished due days
 # (missed, Quarantined, or failed) on every run; older gaps are `backfill`.
-_CATCHUP_WINDOW_DAYS = {"daily": 45, "monthly": 130, "quarterly": 400}
+_CATCHUP_WINDOW_DAYS = {"daily": 45, "weekly": 45, "monthly": 130, "quarterly": 400}
 
 RunFn = Callable[[str, dt.date], RunResult]
 
@@ -208,7 +208,8 @@ def backfill(dataset: str, start: dt.date | None = None, end: dt.date | None = N
              runner: RunFn | None = None,
              now: dt.datetime | None = None) -> list[RunResult]:
     """Walk every due day of a Dataset's Cadence in [start, end], oldest first,
-    skipping days already published. Failures are recorded and skipped.
+    skipping days already published or not due yet (an unpublished day can look
+    like a holiday and be recorded as done). Failures are recorded and skipped.
     `start` defaults to the Registry's backfill_start (the archive's depth)."""
     mongo, store, now = pipeline.defaults(mongo, store, now)
     specs = specs if specs is not None else registry.all_specs()
@@ -217,7 +218,8 @@ def backfill(dataset: str, start: dt.date | None = None, end: dt.date | None = N
     end = end or now.date()
     runner = runner or default_runner(session=session, mongo=mongo, store=store, now=now)
     due = [Due(dataset, d) for d in _days(start, end)
-           if spec.cadence.is_due_day(d) and not mongo.has_run(dataset, d, statuses=PUBLISHED)]
+           if spec.cadence.is_due_day(d) and spec.cadence.due_at(d) <= now
+           and not mongo.has_run(dataset, d, statuses=PUBLISHED)]
     logger.info("%s: backfilling %d due days from %s to %s", dataset, len(due), start, end)
     return execute(due, runner, mongo, specs, now)
 
@@ -251,8 +253,7 @@ def _run_witness(now: dt.datetime, **kwargs) -> list:
     `run --witness` ask for the same thing."""
     from twlab import witness
     return witness.run_witness(
-        ParquetStore(config.store_dir()), MongoStore(),
-        witness.FinMindClient(PoliteSession(), config.finmind_token()),
+        ParquetStore(config.store_dir()), MongoStore(), PoliteSession(),
         now=now, **kwargs)
 
 
@@ -274,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     run_p.add_argument("--dataset", default=None, help="only this Dataset")
     run_p.add_argument("--max-catchup", type=int, default=DEFAULT_MAX_CATCHUP)
     run_p.add_argument("--witness", action="store_true",
-                       help="also cross-check samples against the FinMind Witness")
+                       help="also cross-check against the Witness (second official reports)")
 
     sub.add_parser("status", help="latest outcome per Dataset")
 
@@ -284,9 +285,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="first day (default: the Registry's backfill_start for the Dataset)")
     bf.add_argument("--to", dest="end", type=dt.date.fromisoformat, default=dt.date.today())
 
-    wit = sub.add_parser("witness", help="cross-check samples against FinMind")
+    wit = sub.add_parser("witness", help="cross-check published data against second official reports")
     wit.add_argument("--dataset", default=None)
-    wit.add_argument("--samples", type=int, default=20)
+    wit.add_argument("--samples", type=int, default=2,
+                     help="recent dates to compare per Probe, where the report has a past")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -303,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         reports = _run_witness(dt.datetime.now(), only=args.dataset, samples=args.samples)
         for r in reports:
             print(r.summary())
-        return 1 if any(r.mismatches for r in reports) else 0
+        return 1 if any(not r.ok for r in reports) else 0
 
     results = run_due(args.now, only=args.dataset, max_catchup=args.max_catchup)
     for r in results:

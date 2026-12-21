@@ -16,7 +16,7 @@ work for `docker compose`, the CLI, and notebooks.
 
 ```bash
 git clone <this repo> && cd trading_bot
-cp .env.example .env          # edit TZ / ports / FINMIND_TOKEN if needed
+cp .env.example .env          # edit TZ / ports if needed
 docker compose up -d          # builds the image, starts mongo + orchestrator + store
 docker compose logs -f orchestrator
 ```
@@ -29,7 +29,11 @@ window — missed, Quarantined, or failed ones, up to `TWLAB_MAX_CATCHUP` due da
 per Dataset — and then re-derives `etl` / `fundamental_features` when their inputs
 published. A Quarantined batch never touches the system of record: its rows are
 kept in the `quarantine` collection for inspection and the API keeps serving the
-last good frames. A fresh install collects only the latest due day of each
+last good frames. 融資融券, 借券賣出 and 外資持股 are collected the night after the
+trading day they describe: their sources answer an unpublished day exactly like a
+holiday. `inventory` (集保戶股權分散表) is collected on Saturdays, and its source keeps
+only the newest week: a week missed is gone, so its history starts the day this stack
+does. A fresh install collects only the latest due day of each
 Dataset — history is loaded explicitly:
 
 ```bash
@@ -45,7 +49,7 @@ docker compose exec orchestrator python -m twlab.orchestrator status
 docker compose exec orchestrator python -m twlab.orchestrator run --dataset price
 docker compose exec orchestrator python -m twlab.pipeline price --date 2026-08-07
 
-# Cross-check samples against the FinMind Witness now
+# Cross-check published data against the second official reports now
 docker compose exec orchestrator python -m twlab.orchestrator witness
 ```
 

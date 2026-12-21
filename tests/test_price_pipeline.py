@@ -8,7 +8,7 @@ import datetime as dt
 
 import pandas as pd
 
-from twlab import data, pipeline
+from twlab import data, pipeline, registry
 from twlab.store.parquet import ParquetStore
 
 from conftest import DAY, NOW, FakeSession, load_fixture
@@ -144,3 +144,17 @@ def test_run_outcomes_are_logged(good_session, mongo, store):
     assert runs[0]["status"] == "ok"
     assert runs[0]["rows"] == 1377 + 1012
     assert runs[0]["at"] == NOW
+
+
+def test_the_row_floor_follows_the_market_back_in_time():
+    """About 1,230 securities traded in 2007; the same count today is a
+    truncated file. One market alone is never enough."""
+    def failures(day, twse, tpex):
+        batch = pd.DataFrame({"date": pd.Timestamp(day), "market": ["TWSE"] * twse + ["TPEx"] * tpex})
+        return [i.name for i in registry.get_spec("price").invariants
+                if i.name in ("min_rows", "both_markets") and i.check(batch)]
+
+    assert failures("2007-04-23", 695, 533) == []
+    assert failures("2026-08-07", 695, 533) == ["min_rows"]
+    assert failures("2007-04-23", 695, 0) == ["min_rows", "both_markets"]
+    assert failures("2026-08-07", 1600, 0) == ["both_markets"]

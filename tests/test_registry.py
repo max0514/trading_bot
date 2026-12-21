@@ -29,7 +29,7 @@ def test_every_spec_is_runnable(name):
     else:
         assert callable(spec.fetch) and callable(spec.parse)
     assert spec.frequency in ("daily", "monthly", "quarterly", "static")
-    assert spec.cadence.kind in ("daily", "monthly", "quarterly")
+    assert spec.cadence.kind in ("daily", "weekly", "monthly", "quarterly")
 
 
 def test_unknown_dataset_lists_known_ones():

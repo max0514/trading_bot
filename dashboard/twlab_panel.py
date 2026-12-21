@@ -4,8 +4,8 @@ One row per Registry Dataset with its latest Orchestrator outcome (from the
 run log) and a Run button that triggers a single-Dataset run through the same
 entry point the nightly job uses; "Run all due" runs the Orchestrator plan.
 The legacy market-data buttons (Stock Price, Monthly Revenue, Quarterly
-Report) are re-pointed at the twlab Datasets that supersede their FinMind
-scrapers — see LEGACY_TO_TWLAB — and show the Orchestrator's outcome too;
+Report) run the twlab Datasets that replaced their scrapers
+— see LEGACY_TO_TWLAB — and show the Orchestrator's outcome too;
 News and PTT keep their legacy scrapers. Runs happen in background threads so
 the dashboard stays responsive; the outcome shows up on the next status
 refresh. The Orchestrator entry points are injectable so the logic is testable

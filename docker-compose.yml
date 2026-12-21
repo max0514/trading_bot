@@ -44,7 +44,6 @@ services:
       TWLAB_CRON_RUN: ${TWLAB_CRON_RUN:-}
       TWLAB_CRON_WITNESS: ${TWLAB_CRON_WITNESS:-}
       TWLAB_MAX_CATCHUP: ${TWLAB_MAX_CATCHUP:-}
-      FINMIND_TOKEN: ${FINMIND_TOKEN:-}
     volumes:
       - twlab_store:/data/store
       - twlab_logs:/var/log/twlab
@@ -77,7 +76,6 @@ services:
       TWLAB_MONGO_DB: ${TWLAB_MONGO_DB:-twlab}
       TWLAB_STORE_DIR: /data/store
       TZ: ${TZ:-Asia/Taipei}
-      FINMIND_API_KEY: ${FINMIND_API_KEY:-}
     ports:
       - "${DASHBOARD_PORT:-8050}:8050"
     volumes:

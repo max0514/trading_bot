@@ -32,24 +32,6 @@
       "port": 8888
     },
     {
-      "name": "Stock Price Scraper",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["scraper_in_pys/stock_price.py"],
-      "port": 0
-    },
-    {
-      "name": "Monthly Revenue Scraper",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["scraper_in_pys/monthly_revenue.py"],
-      "port": 0
-    },
-    {
-      "name": "Quarter Report Scraper",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": ["scraper_in_pys/quarter_report.py"],
-      "port": 0
-    },
-    {
       "name": "Crawl Everything",
       "runtimeExecutable": "python3",
       "runtimeArgs": ["scraper_in_pys/crawl_everything.py"],

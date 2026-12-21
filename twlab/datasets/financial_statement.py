@@ -140,6 +140,7 @@ AMOUNT_COLUMN = "金額"
 NO_DATA_MARKERS = ("查無所需資料", "查無資料", "資料庫中查無需求資料", "無應編製財務報告")
 BALANCE_TOLERANCE = 0.005        # 資產總額 vs 負債總額 + 股東權益總額
 GROSS_PROFIT_TOLERANCE = 0.005   # 營業毛利 vs 營業收入淨額 − 營業成本, relative to revenue
+GROSS_PROFIT_EXCEPTIONS = 0.02   # share of companies that may break the identity
 
 _COMPANY_RE = re.compile(r"[1-9]\d{3}")
 
@@ -249,13 +250,16 @@ _INCOME: dict[str, tuple[str, ...] | Sum] = {
     "採權益法之關聯企業及合資損益之份額": ("採用權益法認列之關聯企業及合資損益之份額淨額",
                                         "採用權益法認列之關聯企業及合資損益之份額"),
     "營業外收入及支出": ("營業外收入及支出合計", "營業外收入及支出"),
-    "稅前淨利": ("稅前淨利（淨損）",),
+    # The financial industry's own wording follows the general one.
+    "稅前淨利": ("稅前淨利（淨損）", "繼續營業單位稅前淨利（淨損）", "繼續營業單位稅前損益",
+              "繼續營業單位稅前純益（純損）"),
     "所得稅費用": ("所得稅費用（利益）合計", "所得稅費用（利益）"),
-    "繼續營業單位損益": ("繼續營業單位本期淨利（淨損）",),
+    "繼續營業單位損益": ("繼續營業單位本期淨利（淨損）", "繼續營業單位本期稅後淨利（淨損）",
+                  "繼續營業單位本期純益（純損）"),
     "停業單位損益": ("停業單位損益",),
     "合併前非屬共同控制股權損益": ("合併前非屬共同控制股權損益",),
-    "合併總損益": ("本期淨利（淨損）",),
-    "本期綜合損益總額": ("本期綜合損益總額",),
+    "合併總損益": ("本期淨利（淨損）", "本期稅後淨利（淨損）"),
+    "本期綜合損益總額": ("本期綜合損益總額", "本期綜合損益總額（稅後）"),
     "歸屬母公司淨利_損": ("母公司業主（淨利／損）", "淨利（淨損）歸屬於母公司業主"),
     "歸屬非控制權益淨利_損": ("非控制權益（淨利／損）", "淨利（淨損）歸屬於非控制權益"),
     "歸屬共同控制下前手權益淨利_損": ("共同控制下前手權益（淨利／損）", "淨利（淨損）歸屬於共同控制下前手權益"),
@@ -358,6 +362,11 @@ _BALANCE_SHEET_LOOKUP = _lookup(_BALANCE_SHEET)
 _INCOME_LOOKUP = _lookup(_INCOME)
 _CASH_FLOW_LOOKUP = _lookup(_CASH_FLOW)
 
+# Which statement each Field is read from, for callers that show one at a time.
+BALANCE_SHEET_FIELDS = tuple(_BALANCE_SHEET_LOOKUP)
+INCOME_FIELDS = tuple(_INCOME_LOOKUP)
+CASH_FLOW_FIELDS = tuple(_CASH_FLOW_LOOKUP)
+
 
 # ── fetch ──────────────────────────────────────────────────────────────────
 
@@ -368,6 +377,24 @@ def query_params(stock_id: str, roc_year: int, season: int) -> dict[str, str]:
         "queryName": "co_id", "inpuType": "co_id", "TYPEK": "all", "isnew": "false",
         "co_id": stock_id, "year": str(roc_year), "season": str(season),
     }
+
+
+# For the financial industry MOPS answers the first query with a list to choose
+# from — the company itself, then the subsidiaries that file separately — whose
+# 詳細資料 button submits this form.
+_PICKER_FORM_RE = re.compile(r"<form[^>]*name='fm1'.*?</form>", re.S)
+_HIDDEN_INPUT_RE = re.compile(r"""<input type='hidden' name="(\w+)"[^>]*? value="([^"]*)">""")
+
+
+def _statement_page(session: PoliteSession, url: str, stock_id: str,
+                    roc_year: int, season: int) -> str:
+    """One statement page, pressing the listed company's 詳細資料 if MOPS asks."""
+    page = session.get_text(url, params=query_params(stock_id, roc_year, season))
+    form = _PICKER_FORM_RE.search(page)
+    if form is None or "詳細資料" not in form.group():
+        return page
+    choice = {**dict(_HIDDEN_INPUT_RE.findall(form.group())), "co_id": stock_id}
+    return session.get_text(url, params={"encodeURIComponent": "1", **choice})
 
 
 def fetch(session: PoliteSession, day: dt.date, universe: Iterable[str] = ()) -> list[dict[str, Any]]:
@@ -385,13 +412,13 @@ def fetch(session: PoliteSession, day: dt.date, universe: Iterable[str] = ()) ->
             continue   # ETFs, ETNs, warrants, TDRs: no statements
         raw: dict[str, Any] = {"stock_id": stock_id, "year": year, "season": season}
         for key, url in STATEMENT_URLS.items():
-            raw[key] = session.get_text(url, params=query_params(stock_id, roc_year, season))
+            raw[key] = _statement_page(session, url, stock_id, roc_year, season)
         if season == 4:
-            raw["prev_income"] = session.get_text(
-                STATEMENT_URLS["income"], params=query_params(stock_id, roc_year, 3))
+            raw["prev_income"] = _statement_page(
+                session, STATEMENT_URLS["income"], stock_id, roc_year, 3)
         if season >= 2:
-            raw["prev_cash_flow"] = session.get_text(
-                STATEMENT_URLS["cash_flow"], params=query_params(stock_id, roc_year, season - 1))
+            raw["prev_cash_flow"] = _statement_page(
+                session, STATEMENT_URLS["cash_flow"], stock_id, roc_year, season - 1)
         raws.append(raw)
     return raws
 
@@ -745,7 +772,11 @@ def current_assets_within_total_assets() -> qa.Invariant:
 
 
 def gross_profit_identity() -> qa.Invariant:
-    """營業毛利 ≈ 營業收入淨額 − 營業成本 (within 0.5% of revenue), where all three are present."""
+    """營業毛利 ≈ 營業收入淨額 − 營業成本 (within 0.5% of revenue), where all three are present.
+
+    Livestock companies (1240, 6952) book fair-value changes of 生物資產 between
+    cost and gross profit, so a few real filings break this every quarter; a
+    misread column breaks it for nearly every company."""
     columns = ["營業毛利", "營業收入淨額", "營業成本"]
 
     def check(batch: pd.DataFrame) -> str | None:
@@ -755,6 +786,8 @@ def gross_profit_identity() -> qa.Invariant:
         gap = (gross - (revenue - cost)).abs()
         present = gross.notna() & revenue.notna() & cost.notna()
         bad = present & (gap > GROSS_PROFIT_TOLERANCE * revenue.abs() + 1)
+        if bad.sum() <= GROSS_PROFIT_EXCEPTIONS * present.sum():
+            return None
         return _report(batch, bad, columns, "營業毛利 ≠ 營業收入淨額 − 營業成本 (beyond 0.5% of revenue)")
 
     return qa.Invariant("gross_profit_identity", check)

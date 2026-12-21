@@ -1,0 +1,67 @@
+[
+ {
+  "Date": "1151218",
+  "Code": "0050",
+  "Name": "元大台灣50",
+  "TradeVolume": "153891949",
+  "TradeValue": "13979224444",
+  "OpeningPrice": "92.65",
+  "HighestPrice": "92.70",
+  "LowestPrice": "89.50",
+  "ClosingPrice": "90.00",
+  "Change": "0.0500",
+  "Transaction": "114973"
+ },
+ {
+  "Date": "1151218",
+  "Code": "1101",
+  "Name": "台泥",
+  "TradeVolume": "31794991",
+  "TradeValue": "752710301",
+  "OpeningPrice": "23.35",
+  "HighestPrice": "24.00",
+  "LowestPrice": "23.30",
+  "ClosingPrice": "23.60",
+  "Change": "0.4500",
+  "Transaction": "7480"
+ },
+ {
+  "Date": "1151218",
+  "Code": "1215",
+  "Name": "卜蜂",
+  "TradeVolume": "1066677",
+  "TradeValue": "112425448",
+  "OpeningPrice": "105.00",
+  "HighestPrice": "106.50",
+  "LowestPrice": "104.00",
+  "ClosingPrice": "105.00",
+  "Change": "1.0000",
+  "Transaction": "1101"
+ },
+ {
+  "Date": "1151218",
+  "Code": "2317",
+  "Name": "鴻海",
+  "TradeVolume": "53052126",
+  "TradeValue": "11713935244",
+  "OpeningPrice": "220.50",
+  "HighestPrice": "222.50",
+  "LowestPrice": "217.50",
+  "ClosingPrice": "222.50",
+  "Change": "6.5000",
+  "Transaction": "26072"
+ },
+ {
+  "Date": "1151218",
+  "Code": "2330",
+  "Name": "台積電",
+  "TradeVolume": "54350348",
+  "TradeValue": "115684916275",
+  "OpeningPrice": "2155.00",
+  "HighestPrice": "2165.00",
+  "LowestPrice": "2105.00",
+  "ClosingPrice": "2125.00",
+  "Change": "35.0000",
+  "Transaction": "79314"
+ }
+]

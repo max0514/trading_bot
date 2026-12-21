@@ -52,7 +52,23 @@ carries — but neither is in the Catalog scrape, so neither is assumed here.
 | Dataset | twlab | FinLab | Why |
 | --- | --- | --- | --- |
 | `security_categories` | 2,373 rows (1,362 上市 + 1,011 上櫃 from the recordings) | 3,445 | 興櫃 (emerging board) securities are excluded. The Official Source is the TWSE ISIN site, and the Registry fetches its 上市 (`strMode=2`) and 上櫃 (`strMode=4`) pages — the two markets `price` quotes. 興櫃 securities are on neither page and have no rows in any other Phase-1 Dataset, so including them would add Stock IDs nothing else covers. |
+| `price:最後揭示買量`, `最後揭示賣量` (上櫃) | from 2020-04-29 | — | TPEx printed no quote sizes before that day. |
+| `inventory`, `etl:inventory:*` | from the first week collected | years of history | TDCC's open-data file holds only the newest week and there is no archive to Backfill from. |
+| `margin_transactions:融資使用率`, `融券使用率` | 上櫃 only | both markets | TWSE's MI_MARGN prints no such column. 今日餘額 ÷ 限額 gives it for 上市, but twlab does not publish a computed figure as a scraped one. |
+| `security_lending_sell:借券賣出還券` | from 2012-03-19 | — | Before that TWT93U printed 庫存異動, a signed net change, with no separate 還券. |
+| `security_lending_sell` (上櫃) | from 2012-10-02 | — | First day TPEx's report exists. |
+| `foreign_investors_shareholding:陸資法令投資上限比率` | 上市, from 2009-05-04 | — | Neither TPEx nor TWSE's older layout prints it. |
+| `foreign_investors_shareholding` (上櫃) | from 2007-05-02 | — | First day TPEx's report exists. |
+| `quality_factor_z_score` | absent | 3 Fields | FinLab's own composite score. No official source publishes it. |
 | `security_categories` | 3 columns | 1 Catalog key | Not a deviation: it is a Static Table. The Catalog addresses it with the bare key `security_categories`, and `name` / `category` / `market` are that table's columns rather than separately addressable Data Keys. |
+
+## Derived Fields of `etl`
+
+| Data Key | Definition | Note |
+| --- | --- | --- |
+| `etl:market_value` | 收盤價 × 發行股數 (from `foreign_investors_shareholding`, last known value carried forward) | 元. The share count is a day behind the price on the newest row. |
+| `etl:inventory:大於X張…` | Sum of the 持股分級 above X 張 | |
+| `etl:inventory:小於X張…` | Sum of the 持股分級 up to X 張 | Includes 零股 (level 1), so 大於 + 小於 covers every holder. |
 
 ## Placeholders
 

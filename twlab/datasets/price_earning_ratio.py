@@ -29,7 +29,6 @@ TPEX_URL = "https://www.tpex.org.tw/www/zh-tw/afterTrading/peQryDate"
 # The 3 value Fields of the Dataset, named exactly as the Catalog does.
 FIELDS = ["殖利率(%)", "本益比", "股價淨值比"]
 COLUMNS = sources.batch_columns(FIELDS)
-MARKETS = ("TWSE", "TPEx")
 
 _TWSE_TABLE = SourceTable(
     market="TWSE", id_column="證券代號", column_map={f: f for f in FIELDS},
@@ -93,20 +92,6 @@ def _parse_tpex(payload: dict) -> pd.DataFrame:
     return sources.rows_from_table(table, _TPEX_TABLE, date)
 
 
-# ── Dataset-specific Invariants ────────────────────────────────────────────
-
-def _both_markets_present(batch: pd.DataFrame) -> str | None:
-    """A trading-day batch must carry both exchanges: the 上市 half alone clears
-    the row floor, so a vanished TPEx table would otherwise publish silently."""
-    if "market" not in batch.columns:
-        return None  # required_columns reports absence
-    missing = [m for m in MARKETS if m not in set(batch["market"])]
-    return f"no rows from {missing}" if missing else None
-
-
-BOTH_MARKETS = qa.Invariant("both_markets", _both_markets_present)
-
-
 SPECS = [
     DatasetSpec(
         name="price_earning_ratio",
@@ -121,10 +106,10 @@ SPECS = [
             qa.required_columns(COLUMNS),
             qa.unique_key(["stock_id", "date"]),
             # 1,082 上市 + 888 上櫃 rows on 2026-08-07; the 上市 half alone
-            # clears this floor, which is what BOTH_MARKETS is for.
+            # clears this floor, which is what both_markets is for.
             qa.min_rows(1000),
             qa.non_negative(FIELDS),
-            BOTH_MARKETS,
+            qa.both_markets(),
         ),
         backfill_start=dt.date(2010, 1, 4),  # Catalog history start for the Dataset
         fetch=fetch,

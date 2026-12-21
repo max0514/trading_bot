@@ -21,6 +21,8 @@ Responses were `200 text/html; charset=UTF-8` (23–56 KB) and are stored unmodi
 | `mops_t164sb04_2330_115_1_malformed.html` | Derived from the real 2330 Q1 income page: the `會計項目` header cell renamed to `科目`, simulating a silent source format change. Parsers must fail loudly on it. |
 | `mops_t164sb03_2330_115_1_wrong_company.html` | Derived from the real 2330 Q1 balance sheet: the XBRL / e-book link ids (`CO_ID=2330`, `co_id=2330`) and the `本資料由台積電公司提供` heading changed to 2317 鴻海 — MOPS answering for another company. |
 | `mops_t164sb03_2330_115_1_unbalanced.html` | Derived from the real 2330 Q1 balance sheet: `資產總額` / `負債及權益總計` changed from 8,660,949,685 to 8,060,949,685. Parses cleanly but must trip the balance-sheet identity Invariant. |
+| `mops_t164sb03_2801_115_1_picker.html` | **Real recording** (2026-12-21). What MOPS answers to the first query for a financial company: a list to choose from (the company, then subsidiaries that file separately) whose 詳細資料 button submits a hidden form with `step=2`. |
+| `mops_t164sb0{3,4,5}_2801_115_1.html` | **Real recordings** (2026-12-21). 彰銀's Q1 2026 statements, the answer to that second request. A bank words its lines differently (`淨收益`, `繼續營業單位稅前淨利（淨損）`, `本期稅後淨利（淨損）`). |
 
 ## What the real layout looks like
 
@@ -32,7 +34,7 @@ space-padded, comma-grouped 千元 with a leading minus for negatives, section h
 with blank cells, and some labels repeat as a heading followed by an indented value row
 (`其他收益及費損淨額`, `基本每股盈餘`). Q1–Q3 income pages carry both the three-month column
 (`115年第1季`) and the year-to-date one (`115年01月01日至115年03月31日`); the annual page carries
-only `114年度`; cash-flow pages are always year-to-date. There are no hidden form inputs — the
+only `114年度`; cash-flow pages are always year-to-date. Statement pages have no hidden form inputs — the
 page identifies itself through the XBRL link (`CO_ID=2330&SYEAR=2026&SSEASON=1`), the e-book
 link (`co_id=2330&year=115`) and the caption.
 

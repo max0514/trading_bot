@@ -4,11 +4,9 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
-# Scraper class names mapped to their module paths for lazy import
+# Scraper class names mapped to their module paths for lazy import.
+# Market data (prices, revenue, statements) is twlab's: `python -m twlab.orchestrator run`.
 SCRAPER_REGISTRY = {
-    'stock_price': ('scraper_in_pys.stock_price', 'StockPriceScraper', 'update_data'),
-    'monthly_revenue': ('scraper_in_pys.monthly_revenue', 'MonthlyRevenueScraper', 'update_monthly_revenue'),
-    'quarterly_report': ('scraper_in_pys.quarter_report', 'QuarterlyReportScraper', 'update_financial_statements'),
     'news': ('scraper_in_pys.news_scraper', 'NewsScraper', 'update_news'),
     'ptt': ('scraper_in_pys.ptt_scraper', 'PTTScraper', 'update_ptt'),
 }

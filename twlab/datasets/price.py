@@ -8,6 +8,8 @@ and date spellings, and the column-by-name location all come from
 from __future__ import annotations
 
 import datetime as dt
+import re
+from dataclasses import replace
 from typing import Any
 
 import pandas as pd
@@ -19,7 +21,9 @@ from twlab.sources import SourceTable
 from twlab.spec import Cadence, DatasetSpec
 
 TWSE_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
-TPEX_URL = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
+# The complete quotes, as TWSE's are: 零股 and 盤後定價 trades count in 成交股數.
+# (TPEx's shorter `afterTrading/otc` page leaves both out.)
+TPEX_URL = "https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes"
 
 # The 11 value Fields of the `price` Dataset, named exactly as the Catalog does.
 FIELDS = [
@@ -37,9 +41,18 @@ _TWSE_TABLE = SourceTable(
     what="quotes table",
 )
 
-# TPEx quote sizes are in 張 (the payload says so: "flagField": "張數"), the same
-# unit as TWSE's 揭示量 — no scaling. Column names are matched after stripping
-# the whitespace and <br> tags TPEx sprinkles into its headers.
+def _tpex_name(name: Any) -> str:
+    """Whitespace and <br> tags dropped. Quote sizes are in 張, the same unit as
+    TWSE's 揭示量; older pages spell that unit 千股."""
+    return sources.squeeze(name).replace("(千股)", "(張數)")
+
+
+# TPEx printed no quote sizes before this day.
+TPEX_SIZES_SINCE = pd.Timestamp("2020-04-29")
+# 上櫃 warrants share the page with the stocks: '712345', '71234U', and five
+# digits ('72150') in the oldest years. TWSE's page is asked to leave its own out.
+_WARRANT_RE = re.compile(r"7\d{4}[0-9A-Z]?")
+
 _TPEX_TABLE = SourceTable(
     market="TPEx",
     id_column="代號",
@@ -56,9 +69,11 @@ _TPEX_TABLE = SourceTable(
         "最後賣價": "最後揭示賣價",
         "最後賣量(張數)": "最後揭示賣量",
     },
-    normalize=sources.squeeze,
+    normalize=_tpex_name,
     what="quotes table",
 )
+_TPEX_TABLE_LEGACY = replace(_TPEX_TABLE, column_map={
+    name: field for name, field in _TPEX_TABLE.column_map.items() if "量" not in name})
 
 
 def fetch(session: PoliteSession, day: dt.date) -> list[dict[str, Any]]:
@@ -75,7 +90,6 @@ def fetch(session: PoliteSession, day: dt.date) -> list[dict[str, Any]]:
         TPEX_URL,
         params={
             "date": day.strftime("%Y/%m/%d"),
-            "type": "EW",
             "response": "json",
         },
     )
@@ -114,11 +128,20 @@ def _parse_tpex(payload: dict) -> pd.DataFrame:
     stat = str(payload.get("stat", ""))
     if stat.lower() != "ok":
         raise ParseError(f"TPEx: unexpected stat {stat!r}")
-    table = sources.find_table(payload, _TPEX_TABLE)
-    if not table.get("data"):
+    # 上櫃股票行情, then 管理股票 (a trading category) under the same header.
+    tables = [sources.find_table(t, _TPEX_TABLE) for t in payload.get("tables") or [{}]]
+    if not any(t.get("data") for t in tables):
         return sources.empty_batch(FIELDS)  # non-trading day
-    date = sources.parse_date(payload.get("date") or table.get("date", ""), "TPEx")
-    return sources.rows_from_table(table, _TPEX_TABLE, date)
+    date = sources.parse_date(payload.get("date") or tables[0].get("date", ""), "TPEx")
+    layout = _TPEX_TABLE if date >= TPEX_SIZES_SINCE else _TPEX_TABLE_LEGACY
+    batches = []
+    for table in tables:
+        id_at = table["fields"].index(layout.id_column)
+        rows = [r for r in table.get("data") or []
+                if not _WARRANT_RE.fullmatch(str(r[id_at]).strip())]
+        if rows:
+            batches.append(sources.rows_from_table({**table, "data": rows}, layout, date))
+    return pd.concat(batches, ignore_index=True).reindex(columns=sources.batch_columns(FIELDS))
 
 
 SPECS = [
@@ -136,8 +159,9 @@ SPECS = [
             qa.unique_key(["stock_id", "date"]),
             # ~2,400 securities trade across both markets on a normal day (1,377 上市
             # + 1,012 上櫃 in the recordings); below 1,500 means a market's file is
-            # missing or truncated.
-            qa.min_rows(1500),
+            # missing or truncated. Only ~1,230 did in 2007 (695 + 533).
+            qa.min_rows(1500, before=(dt.date(2015, 1, 1), 1100)),
+            qa.both_markets(),
             qa.non_negative(FIELDS),
             qa.high_not_below_low(),
         ),

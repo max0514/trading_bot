@@ -13,10 +13,10 @@ from twlab.pipeline import RunResult
 from twlab.spec import Cadence, DatasetSpec
 
 
-def fake_spec(name, kind="daily", at="21:32", derived=False, depends_on=()):
+def fake_spec(name, kind="daily", at="21:32", derived=False, depends_on=(), lag_days=0):
     return DatasetSpec(
-        name=name, official_source="test", cadence=Cadence(kind=kind, at=at),
-        frequency={"daily": "daily", "monthly": "monthly", "quarterly": "quarterly"}[kind],
+        name=name, official_source="test", cadence=Cadence(kind=kind, at=at, lag_days=lag_days),
+        frequency={"daily": "daily", "weekly": "static", "monthly": "monthly", "quarterly": "quarterly"}[kind],
         fields=("x",), int_fields=frozenset(), key_fields=("stock_id", "date"),
         invariants=(qa.required_columns(["stock_id"]),), backfill_start=dt.date(2020, 1, 1),
         fetch=None if derived else (lambda session, day: []),
@@ -246,3 +246,36 @@ class TestRealPipelineRunner:
         )
         assert [(r.dataset, r.status) for r in results] == [("price", "ok")]
         assert data.get("price:收盤價").loc["2026-08-07", "2330"] == 2370.0
+
+
+class TestWeeklyAndLaggedCadence:
+    WEEKLY = fake_spec("weekly_ds", kind="weekly", at="20:00")
+    LAGGED = fake_spec("lagged_ds", at="08:00", lag_days=1)
+
+    def test_weekly_is_due_on_saturday_evening(self, mongo):
+        specs = {"weekly_ds": self.WEEKLY}
+        mongo.record_run(self.WEEKLY, dt.date(2026, 12, 12), "ok", at("2026-12-12"))
+        assert plan(at("2026-12-18"), specs, mongo) == []                           # Friday
+        assert plan(at("2026-12-19", "19:59"), specs, mongo) == []
+        assert plan(at("2026-12-19", "22:30"), specs, mongo) == [("weekly_ds", dt.date(2026, 12, 19))]
+
+    def test_a_late_weekly_file_is_asked_for_again_the_next_night(self, mongo):
+        mongo.record_run(self.WEEKLY, dt.date(2026, 12, 12), "ok", at("2026-12-12"))
+        mongo.record_run(self.WEEKLY, dt.date(2026, 12, 19), "quarantined", at("2026-12-19"))
+        assert plan(at("2026-12-20"), {"weekly_ds": self.WEEKLY}, mongo) == [
+            ("weekly_ds", dt.date(2026, 12, 19))]
+
+    def test_lagged_day_waits_for_the_next_one(self, mongo):
+        mongo.record_run(self.LAGGED, dt.date(2026, 12, 16), "ok", at("2026-12-17"))
+        assert plan(at("2026-12-18", "22:30"), {"lagged_ds": self.LAGGED}, mongo) == [
+            ("lagged_ds", dt.date(2026, 12, 17))]
+
+    def test_backfill_stops_short_of_days_not_due_yet(self, mongo):
+        """Otherwise an unpublished day, which looks like a holiday, would be
+        recorded as done and never asked for again."""
+        calls = []
+        orchestrator.backfill(
+            "lagged_ds", dt.date(2026, 12, 16), dt.date(2026, 12, 18), mongo=mongo,
+            runner=lambda d, day: calls.append(day) or RunResult(d, day, "ok", rows=1),
+            now=at("2026-12-18", "22:30"), specs={"lagged_ds": self.LAGGED})
+        assert calls == [dt.date(2026, 12, 16), dt.date(2026, 12, 17)]

@@ -181,3 +181,47 @@ def test_parse_value_is_per_source():
                                    ints, pd.Timestamp("2026-08-07"))
     assert rows.loc[0, "投信買進股數"] == 26_004_465
     assert rows["投信買進股數"].dtype == "int64"   # counts, not floats
+
+
+# ── tables whose header repeats names: pinned, read by position ────────────
+
+CREDIT = sources.PinnedTable(
+    market="TWSE", header=("代號", "買進", "今日餘額", "買進", "今日餘額"),
+    positions={"融資買進": 1, "融資今日餘額": 2, "融券今日餘額": 4})
+CREDIT_OLD = sources.PinnedTable(
+    market="TWSE", header=("代號", "今日餘額", "今日餘額"),
+    positions={"融資今日餘額": 1, "融券今日餘額": 2})
+
+
+def test_pinned_tables_tell_repeated_names_apart_by_position():
+    payload = {"tables": [{"fields": ["項目"], "data": []},
+                          {"fields": ["代號", "買 進", "今日餘額", "買進", "今日<br>餘額"],
+                           "data": [["2330 ", "1,000", "20", "3", "4"]]}]}
+    table, layout = sources.find_pinned(payload, CREDIT, CREDIT_OLD)
+    assert layout is CREDIT
+    row = sources.rows_from_pinned(table, layout, pd.Timestamp("2026-12-18"),
+                                   ["融資買進", "融資今日餘額", "融券今日餘額"]).iloc[0]
+    assert (row["stock_id"], row["融資買進"], row["融資今日餘額"], row["融券今日餘額"]) == ("2330", 1000, 20, 4)
+
+
+def test_a_field_an_older_layout_lacks_is_missing():
+    table, layout = sources.find_pinned(
+        {"fields": ["代號", "今日餘額", "今日餘額"], "data": [["2330", "20", "4"]]}, CREDIT, CREDIT_OLD)
+    assert layout is CREDIT_OLD
+    rows = sources.rows_from_pinned(table, layout, pd.Timestamp("2011-03-17"), ["融資買進", "融資今日餘額"])
+    assert pd.isna(rows.loc[0, "融資買進"]) and rows.loc[0, "融資今日餘額"] == 20
+
+
+@pytest.mark.parametrize("header", [
+    ["代號", "今日餘額", "買進", "買進", "今日餘額"],              # reordered
+    ["代號", "買進", "今日餘額", "買進", "今日餘額", "註記"],      # one more
+    ["代號", "買進", "本日餘額", "買進", "今日餘額"],              # renamed
+])
+def test_any_other_header_is_format_drift(header):
+    with pytest.raises(ParseError, match="known header"):
+        sources.find_pinned({"fields": header, "data": []}, CREDIT, CREDIT_OLD)
+
+
+def test_a_short_row_is_format_drift():
+    with pytest.raises(ParseError, match="cells"):
+        sources.rows_from_pinned({"data": [["2330", "1"]]}, CREDIT, pd.Timestamp("2026-12-18"), ["融資買進"])

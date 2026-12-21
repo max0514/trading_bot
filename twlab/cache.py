@@ -24,7 +24,9 @@ import requests
 
 from twlab import config
 from twlab.errors import DatasetNotMaterializedError, RemoteUnavailable, StalenessWarning
-from twlab.store.parquet import MANIFEST_FILE, TABLE_FILE, ParquetStore, atomic_write
+from twlab.store.parquet import (
+    MANIFEST_FILE, TABLE_FILE, ParquetStore, atomic_write, frame_file,
+)
 
 CACHE_FILE = "cache.json"
 
@@ -64,7 +66,7 @@ class HttpRemote:
         return json.loads(self._fetch(dataset, MANIFEST_FILE).decode("utf-8"))
 
     def frame_bytes(self, dataset: str, field: str) -> bytes:
-        return self._fetch(dataset, f"{field}.parquet")
+        return self._fetch(dataset, frame_file(field))
 
     def table_bytes(self, dataset: str) -> bytes:
         return self._fetch(dataset, TABLE_FILE)
@@ -91,7 +93,7 @@ class DirectoryRemote:
         return json.loads(self._read(dataset, MANIFEST_FILE).decode("utf-8"))
 
     def frame_bytes(self, dataset: str, field: str) -> bytes:
-        return self._read(dataset, f"{field}.parquet")
+        return self._read(dataset, frame_file(field))
 
     def table_bytes(self, dataset: str) -> bytes:
         return self._read(dataset, TABLE_FILE)
@@ -177,7 +179,7 @@ class CachedStore:
         self._save_meta(dataset, meta)
 
     def read_frame(self, dataset: str, field: str) -> pd.DataFrame:
-        name = f"{field}.parquet"
+        name = frame_file(field)
         self._sync(dataset, name, lambda: self._remote.frame_bytes(dataset, field),
                    self._local.frame_path(dataset, field))
         return self._local.read_frame(dataset, field)

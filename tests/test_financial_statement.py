@@ -268,6 +268,28 @@ def test_fetch_asks_mops_for_three_statements_per_company_and_skips_non_companie
     assert all("co_id=" in c and "year=115" in c and "season=1" in c for c in session.calls)
 
 
+def test_a_financial_company_is_picked_from_the_list_mops_answers_with():
+    """Banks, insurers, brokers and holding companies get a list to choose from
+    first; without pressing 詳細資料 the whole quarter would be Quarantined."""
+    picker = load_text_fixture("mops_t164sb03_2801_115_1_picker.html", DS)
+    chosen = {"03": "ajax_t164sb03?encodeURIComponent=1&id=", "04": "ajax_t164sb04?encodeURIComponent=1&id=",
+              "05": "ajax_t164sb05?encodeURIComponent=1&id="}
+    session = FakeSession({
+        **{fragment: page(code, "2801", 115, 1) for code, fragment in chosen.items()},
+        "ajax_t164sb": picker,
+    })
+    raws = fs.fetch(session, Q1_DEADLINE, universe=["2801"])
+    second = session.calls[1]
+    assert "step=2" in second and "co_id=2801" in second and "year=115&season=1" in second
+
+    bank = fs.parse(raws[0]).iloc[0]
+    assert bank["資產總額"] == 3_481_563_454
+    assert bank["稅前淨利"] == 6_213_456             # 繼續營業單位稅前淨利
+    assert bank["合併總損益"] == 5_221_136           # 本期稅後淨利
+    assert bank["每股盈餘"] == 0.44
+    assert pd.isna(bank["營業收入淨額"])              # a bank reports 淨收益, not 營業收入
+
+
 def test_fetch_for_annual_deadline_adds_previous_season_pages():
     session = annual_session()
     raws = fs.fetch(session, ANNUAL_DEADLINE, universe=["2330"])
@@ -391,6 +413,15 @@ def test_parse_failure_quarantines_run(mongo, store):
     assert any("parse" in f for f in result.failures)
     assert mongo.collection(DS).count_documents({}) == 0
     assert not store.manifest_path(DS).exists()
+
+
+def test_a_livestock_company_does_not_quarantine_the_market():
+    """1240 and 6952 book 生物資產 gains between cost and gross profit."""
+    market = pd.DataFrame({"stock_id": [str(n) for n in range(1000, 1100)], "date": pd.Timestamp("2026-05-15"),
+                           "營業收入淨額": 1000.0, "營業成本": 600.0, "營業毛利": 400.0})
+    check = fs.gross_profit_identity().check
+    assert check(market.assign(營業毛利=[450.0] * 2 + [400.0] * 98)) is None
+    assert "營業毛利" in check(market.assign(營業毛利=[450.0] * 3 + [400.0] * 97))
 
 
 def test_invariants_catch_each_accounting_identity():

@@ -47,16 +47,44 @@ def test_tpex_parse_maps_source_columns_to_catalog_fields(tpex_payload):
     rows = price.parse({"source": "tpex", "payload": tpex_payload})
 
     assert list(rows.columns) == ["stock_id", "date", "market", *price.FIELDS]
-    assert len(rows) == 1012  # every security in the recorded response
+    assert len(rows) == 1012  # every security in the recorded response, warrants left out
+    assert not rows["stock_id"].str.fullmatch(r"7\d{4}[0-9A-Z]?").any()
     assert (rows["market"] == "TPEx").all()
 
     # Golden values from the real recorded TPEx response for 2026-08-07.
     row = rows[rows["stock_id"] == "5483"].iloc[0]
-    assert row["收盤價"] == 168.5            # from TPEx column "收盤 "
-    assert row["成交金額"] == 3186659500     # from TPEx column " 成交金額(元)"
+    assert row["收盤價"] == 168.5
+    # 零股 and 盤後定價 included, as TWSE's figures do: not a round number of 張.
+    assert row["成交股數"] == 19372989
+    assert row["成交金額"] == 3320802950     # from TPEx column "成交金額(元)"
     assert row["最後揭示買量"] == 247        # from TPEx column "最後買量<br>(張數)"
     assert row["最後揭示賣量"] == 5
-    assert row["成交股數"] == 18584000
+
+
+def test_tpex_page_from_before_quote_sizes():
+    """2015: no 最後買量/最後賣量 columns, and 管理股票 in a table of their own."""
+    rows = price.parse({"source": "tpex", "payload": load_fixture("tpex_daily_quotes_20150105.json")})
+    assert len(rows) == 684
+    assert list(rows.columns) == ["stock_id", "date", "market", *price.FIELDS]
+    eink = rows[rows["stock_id"] == "8069"].iloc[0]
+    assert (eink["收盤價"], eink["成交股數"]) == (14.85, 8796806)
+    assert rows["最後揭示買量"].isna().all() and rows["最後揭示賣量"].isna().all()
+    assert {"5364", "6199"} <= set(rows["stock_id"])          # 管理股票
+
+
+def test_tpex_sizes_missing_from_a_recent_page_fail_loudly(tpex_payload):
+    for table in tpex_payload["tables"]:
+        table["fields"] = [f.replace("最後買量", "買量") for f in table["fields"]]
+    with pytest.raises(ParseError, match="最後買量"):
+        price.parse({"source": "tpex", "payload": tpex_payload})
+
+
+def test_tpex_size_unit_was_once_spelled_differently(tpex_payload):
+    """千股 until some day after 2023-12-29, 張數 now; both are 張."""
+    for table in tpex_payload["tables"]:
+        table["fields"] = [f.replace("張數", "千股") for f in table["fields"]]
+    rows = price.parse({"source": "tpex", "payload": tpex_payload})
+    assert rows[rows["stock_id"] == "5483"].iloc[0]["最後揭示買量"] == 247
 
 
 def test_renamed_column_fails_loudly():

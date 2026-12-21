@@ -28,7 +28,7 @@ if [ "$1" = "cron" ]; then
     python3 - > /etc/twlab.env <<'PY'
 import os, shlex
 for key, value in sorted(os.environ.items()):
-    if key == "TZ" or key.startswith(("MONGODB_URI", "TWLAB_", "FINMIND_")):
+    if key == "TZ" or key.startswith(("MONGODB_URI", "TWLAB_")):
         print(f"export {key}={shlex.quote(value)}")
 PY
     chmod 0600 /etc/twlab.env

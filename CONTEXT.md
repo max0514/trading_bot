@@ -16,7 +16,7 @@ One column within a Dataset, named exactly as FinLab names it (usually Chinese, 
 _Avoid_: column, metric
 
 **Data Key**:
-The string that addresses data through the API — `"dataset:field"` for value fields, bare `"dataset"` for Event Tables.
+The string that addresses data through the API — `"dataset:field"` for value fields, bare `"dataset"` for Static Tables.
 _Avoid_: path, identifier
 
 **Wide Frame**:
@@ -28,7 +28,7 @@ A Dataset of dated Corporate Action records (除權息, 減資, 面額變更). E
 _Avoid_: log, list data
 
 **Static Table**:
-A Dataset with no time axis (`security_categories`), served as one table keyed by Stock ID instead of Wide Frames.
+A Dataset served as one long table instead of Wide Frames, because its rows are not one value per Stock ID and date: `security_categories` (no time axis) and `inventory` (17 持股分級 per Stock ID and week).
 _Avoid_: lookup, mapping
 
 **Derived Dataset**:
@@ -61,7 +61,7 @@ The declarative index of all Datasets: Official Source, Cadence, Invariants, Bac
 _Avoid_: config, manifest
 
 **Cadence**:
-When a Dataset is due for update, mirroring its Official Source's publication window (daily post-market, monthly disclosure window, quarterly).
+When a Dataset is due for update, mirroring its Official Source's publication window (daily post-market, weekly, monthly disclosure window, quarterly). A source that cannot say whether a day is unpublished or a holiday is collected one day later.
 _Avoid_: schedule, frequency
 
 **Orchestrator**:
@@ -77,7 +77,7 @@ The one-time historical load of a Dataset to the maximum depth its Official Sour
 A per-Dataset structural expectation (schema, row count vs Trading Calendar, value ranges, key uniqueness) checked on every scrape before data is published.
 
 **Witness**:
-An independent third-party source (FinMind) used only to cross-check samples of scraped data — never as a collection source.
+A second official report that states a figure twlab already scraped from elsewhere (the open-data API, another department's daily table, a MOPS market-wide summary). It is only compared with published data, never collected, and no third party is involved.
 _Avoid_: backup source, fallback
 
 **Quarantine**:

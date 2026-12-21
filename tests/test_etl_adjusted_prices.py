@@ -194,9 +194,10 @@ def test_derive_rejects_non_positive_ratios(store):
 def test_registry_entry_is_a_partial_coverage_derived_dataset():
     spec = registry.get_spec("etl")
     assert spec.is_derived and spec.coverage == "partial"
-    assert spec.fields == ("adj_close", "adj_open", "adj_high", "adj_low")
+    assert spec.fields[:4] == ("adj_close", "adj_open", "adj_high", "adj_low")
     assert set(spec.depends_on) == {"price", "dividend_tse", "dividend_otc", "capital_reduction_tse",
-                                    "capital_reduction_otc", "par_value_change_tse", "par_value_change_otc"}
+                                    "capital_reduction_otc", "par_value_change_tse", "par_value_change_otc",
+                                    "foreign_investors_shareholding", "inventory"}
     assert spec.frequency == "daily"
     assert spec.cadence.kind == "daily" and spec.cadence.at == "22:00"    # after price (21:32)
     assert spec.backfill_start == dt.date(2007, 4, 23)
